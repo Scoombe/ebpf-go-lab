@@ -1,10 +1,21 @@
-# build outputs
+# Compiled BPF objects
 *.o
 *.a
 *.so
-lab
+/lab
+
+# Lab experiments (write your code in cmd/lab/ and bpf/)
+cmd/lab/*
+!cmd/lab/.gitkeep
+!cmd/lab/main.go.example
+
+# Keep template files for reference
+!bpf/template.bpf.c
 
 # OS/editor
 .DS_Store
 .vscode/
 .idea/
+
+# Go
+go.sum

@@ -1,0 +1,114 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/rlimit"
+	"github.com/cilium/ebpf/ringbuf"
+)
+
+// TEMPLATE: Go eBPF Loader
+// This is a starting point for loading and interacting with eBPF programs.
+// Customize this for your specific use case.
+
+// ExampleEvent matches the struct in your BPF C program.
+// IMPORTANT: The layout must match exactly (same field order, types, padding).
+type ExampleEvent struct {
+	Pid  uint32
+	Comm [16]byte
+}
+
+func main() {
+	// Step 1: Remove memory lock limits (for older kernels)
+	if err := rlimit.RemoveMemlock(); err != nil {
+		log.Printf("warning: failed to adjust rlimit: %v", err)
+	}
+
+	// Step 2: Load the compiled eBPF object file
+	// Update the path to match your .bpf.o file
+	spec, err := ebpf.LoadCollectionSpec("bpf/yourprogram.bpf.o")
+	if err != nil {
+		log.Fatalf("load collection spec: %v", err)
+	}
+
+	// Step 3: Create eBPF collection (loads programs and maps into kernel)
+	coll, err := ebpf.NewCollection(spec)
+	if err != nil {
+		log.Fatalf("new collection: %v", err)
+	}
+	defer coll.Close()
+
+	// Step 4: Get the BPF program by name (defined in SEC("...") in C code)
+	// Update "on_execve" to match your program's symbol name
+	prog := coll.Programs["on_execve"]
+	if prog == nil {
+		log.Fatalf("program 'on_execve' not found")
+	}
+
+	// Step 5: Get the ring buffer map by name
+	// Update "events" to match your map name in C code
+	events := coll.Maps["events"]
+	if events == nil {
+		log.Fatalf("map 'events' not found")
+	}
+
+	// Step 6: Attach the program to a tracepoint
+	// Update "syscalls" and "sys_enter_execve" to match your target
+	// Find tracepoints: cat /sys/kernel/debug/tracing/available_events
+	tp, err := link.Tracepoint("syscalls", "sys_enter_execve", prog, nil)
+	if err != nil {
+		log.Fatalf("attach tracepoint: %v", err)
+	}
+	defer tp.Close()
+
+	// Step 7: Create a ring buffer reader
+	rd, err := ringbuf.NewReader(events)
+	if err != nil {
+		log.Fatalf("open ringbuf reader: %v", err)
+	}
+	defer rd.Close()
+
+	log.Println("eBPF program attached successfully!")
+	log.Println("Press Ctrl+C to stop.")
+
+	// Step 8: Set up graceful shutdown
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigc
+		_ = rd.Close()
+	}()
+
+	// Step 9: Main event loop - read and process events
+	for {
+		rec, err := rd.Read()
+		if err != nil {
+			if errors.Is(err, ringbuf.ErrClosed) {
+				return
+			}
+			log.Printf("ringbuf read error: %v", err)
+			continue
+		}
+
+		// Decode the event
+		var e ExampleEvent
+		if err := binary.Read(bytes.NewBuffer(rec.RawSample), binary.LittleEndian, &e); err != nil {
+			log.Printf("decode event: %v", err)
+			continue
+		}
+
+		// Process and print the event
+		comm := string(bytes.TrimRight(e.Comm[:], "\x00"))
+		fmt.Printf("[%s] pid=%d comm=%s\n", time.Now().Format("15:04:05"), e.Pid, comm)
+	}
+}

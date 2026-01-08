@@ -1,85 +1,64 @@
-# ebpf-go-lab (portable starter repo)
+# eBPF + Go Lab Starter
 
-Learn **eBPF + Go** on **macOS** using **Docker Desktop** (and run the same repo on any Linux machine/VM).
+A portable development environment for learning and experimenting with **eBPF** programs in **Go**.
 
-> Note: On macOS, this attaches to the **Linux kernel inside Docker Desktop’s VM** (not the macOS kernel).
-> The eBPF lifecycle and kernel interaction are the same as on native Linux.
+Runs on Docker Desktop (macOS/Windows) or any Linux machine with Docker.
 
-## What this does
-
-- Loads an eBPF program that attaches to:
-  - `tracepoint/syscalls/sys_enter_execve`
-- The eBPF program writes `pid` + `comm` events into a **ring buffer map**
-- The Go program reads the ring buffer and prints events to stdout
-
-## Prerequisites
-
-- Docker Desktop
-- `docker compose` (Compose v2)
-
-## Quick start
+## Quick Start
 
 ```bash
-docker compose up --build
+# Build and run
+make up
+
+# View logs
+make logs
+
+# Shell into container
+make shell
+
+# Stop
+make down
 ```
 
-In another terminal, generate some exec events:
-
-```bash
-# open a shell in the container and run a few commands
-docker compose exec ebpf bash
-ls
-echo hello
-```
-
-You should see output like:
+## Project Structure
 
 ```
-execve: pid=1234 comm=bash
-execve: pid=1235 comm=ls
+bpf/         # eBPF C programs (*.bpf.c)
+cmd/lab/     # Go userspace loader code
+go.mod       # Go dependencies
+Dockerfile   # Container with eBPF toolchain
 ```
 
-Stop with `Ctrl+C` in the `docker compose up` terminal.
+## How It Works
 
-## Useful introspection (how the kernel sees your program)
+1. **Write eBPF programs** in `bpf/*.bpf.c` using restricted C
+2. **Compile to BPF bytecode** with clang (happens in Dockerfile)
+3. **Load and attach in Go** from `cmd/lab/main.go`
+4. **Receive events** via ring buffers or maps
 
-Open a shell:
+## Development Workflow
 
-```bash
-docker compose exec ebpf bash
-```
+### Create a New eBPF Program
 
-Then:
+1. Add your BPF C code to `bpf/yourprogram.bpf.c`
+2. Update `Dockerfile` to compile it: 
+   ```dockerfile
+   RUN clang -O2 -g -target bpf -c bpf/yourprogram.bpf.c -o bpf/yourprogram.bpf.o
+   ```
+3. Write Go loader code in `cmd/lab/main.go`
+4. Run `make up`
 
-```bash
-bpftool prog show
-bpftool map show
-# (optional) find your ringbuf map and see details
-bpftool map show | head -n 50
-```
+### Example Programs
 
-## Common issues
+See `bpf/execs.bpf.c` for a working example that traces execve syscalls.
 
-### "Operation not permitted" / attach fails
-Make sure you're running via compose (it runs privileged + host pid namespace). This is required for most eBPF use in containers.
+## Requirements
 
-### No events printing
-Some environments have different tracepoint availability. Verify the program is attached with:
+- Docker Desktop (macOS/Windows) or Docker Engine (Linux)
+- Container must run in privileged mode (for BPF operations)
 
-```bash
-bpftool prog show
-```
+## Notes
 
-If you see the program loaded but not attached, check the container logs:
-
-```bash
-docker compose logs -f ebpf
-```
-
-## Next steps (learning path ideas)
-
-- Add a hash map to count execs by `comm` and print totals every second
-- Attach a kprobe/kretprobe to observe kernel functions (more power, more portability pitfalls)
-- Add CO-RE (BTF) so the same `.o` works across more kernels without rebuild
-
----
+- Go version: 1.22
+- Uses `cilium/ebpf` library for Go eBPF operations
+- Your lab code in `cmd/lab/` is git-ignored

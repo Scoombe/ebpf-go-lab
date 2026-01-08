@@ -1,8 +1,11 @@
 services:
   ebpf:
     build: .
+    # Privileged mode required for BPF operations
     privileged: true
+    # Use host PID namespace to trace host processes
     pid: "host"
+    # Mount BPF filesystem for persistent maps/programs
     volumes:
       - /sys/fs/bpf:/sys/fs/bpf
       - /sys/kernel/debug:/sys/kernel/debug
