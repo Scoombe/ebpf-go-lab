@@ -1,0 +1,10 @@
+# build outputs
+*.o
+*.a
+*.so
+lab
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/

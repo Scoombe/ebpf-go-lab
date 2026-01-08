@@ -1,0 +1,9 @@
+services:
+  ebpf:
+    build: .
+    privileged: true
+    pid: "host"
+    volumes:
+      - /sys/fs/bpf:/sys/fs/bpf
+      - /sys/kernel/debug:/sys/kernel/debug
+    command: ["/app/lab"]
